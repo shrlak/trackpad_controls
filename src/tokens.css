@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f6f8;
+  --sidebar: #e9eaee;
+  --card: #ffffff;
+  --text: #1c1e24;
+  --muted: #5b606c;
+  --line: #d5d7de;
+  --field: #ffffff;
+  --hover: rgb(0 0 0 / 6%);
+  --accent: #0b7a68;
+  --accent-soft: #d6efe9;
+  --on-accent: #ffffff;
+  --warn: #8a5300;
+  --warn-soft: #fdf0d8;
+  --pad: #dfe2e9;
+  --zone: #f4f5f8;
+  --zone-line: #b9bec9;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f2127;
+    --sidebar: #282b32;
+    --card: #2a2d35;
+    --text: #eceef3;
+    --muted: #a8adba;
+    --line: #3d414c;
+    --field: #353943;
+    --hover: rgb(255 255 255 / 7%);
+    --accent: #55cdb5;
+    --accent-soft: #1f4740;
+    --on-accent: #0c211d;
+    --warn: #ffcf7d;
+    --warn-soft: #463715;
+    --pad: #15171c;
+    --zone: #2c303a;
+    --zone-line: #4c5260;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+.thumb polyline { fill: none; stroke: currentColor; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.thumb circle { fill: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation-duration: 1ms !important; }
+}

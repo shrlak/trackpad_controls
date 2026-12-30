@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core and UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Check that the browser fixture is up to date
+        run: npm run fixture && git diff --exit-code src/dev/fixture.json
+
+  mac:
+    name: Mac app
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run build
+      - run: cargo clippy -p trackpad-controls --all-targets --features e2e -- -D warnings
+      - run: cargo test -p trackpad-controls
+      - name: Self-test on a real Mac
+        run: ./scripts/e2e.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: self-test, path: e2e-results }
+      - run: npm run tauri -- build --target universal-apple-darwin
+      - run: ./scripts/check-dmg.sh target/universal-apple-darwin/release/bundle/dmg/*.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg

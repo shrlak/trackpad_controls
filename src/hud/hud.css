@@ -1,0 +1,32 @@
+html, body, #root { height: 100%; background: transparent; }
+body { overflow: hidden; user-select: none; -webkit-user-select: none; }
+
+.hud {
+  position: relative;
+  height: 100%; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 12px; color: #f3f5fa; font-size: 14px;
+}
+.hud.bottom { justify-content: flex-end; }
+.hud.top { flex-direction: column-reverse; justify-content: flex-end; }
+
+.fade { opacity: 0; transition: opacity 0.22s; }
+.fade.in { opacity: 1; transition-duration: 0.08s; }
+
+.bubble { display: flex; align-items: center; gap: 12px; min-height: 48px; max-width: 440px; padding: 10px 18px; border-radius: 24px; background: var(--glass); border: 1px solid var(--edge); box-shadow: 0 6px 12px rgb(0 0 0 / 28%); }
+.bubble > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.level { width: 300px; }
+.bar { flex: 1; height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.level b { width: 28px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.nudge { animation: nudge 0.18s ease-out; color: var(--accent); }
+@keyframes nudge { from { opacity: 0.2; } }
+
+.buttons { gap: 4px; padding: 6px; max-width: 452px; }
+.buttons > span { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 10px; border-radius: 18px; }
+.buttons .on { background: var(--accent); color: #0c211d; }
+.buttons small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+
+.over { position: absolute; z-index: 1; bottom: 14px; height: 221px; display: flex; align-items: center; }
+.hud.top .over { bottom: auto; top: 14px; }
+
+.sketch { flex-direction: column; gap: 4px; padding: 12px; }
+.failed { color: #b4bac8; }
