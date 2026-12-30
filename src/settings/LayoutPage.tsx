@@ -86,7 +86,7 @@ export function LayoutPage({ layout, geometry, templates, hold, config, update, 
         <TryIt layout={layout} geometry={geometry} hold={hold} config={config} update={update} onClose={() => setTrying(false)} />
       )}
       {picking && (
-        <TemplatePicker templates={templates} bundleId={layout.bundleId} onClose={() => setPicking(false)}
+        <TemplatePicker templates={templates} app={layout} onClose={() => setPicking(false)}
           onPick={(template) => {
             onChange(refill(template.layout), `Replaced this layout with ${template.name}.`);
             setPicking(false);

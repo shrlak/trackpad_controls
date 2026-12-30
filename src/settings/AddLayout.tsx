@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { isFor } from "../templates";
 import type { InstalledApp, Layout, Template } from "../types";
 import { AppIcon } from "./AppIcon";
 import { Dialog } from "./controls";
@@ -13,7 +14,7 @@ export function AddLayout({ taken, templates, onAdd, onClose }: {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api.listApps().then(setApps, () => setApps([])); }, []);
 
-  const templateFor = (app: InstalledApp) => templates.find((t) => t.apps.includes(app.bundleId));
+  const templateFor = (app: InstalledApp) => templates.find((t) => isFor(t, app));
   const choose = (app: InstalledApp) => {
     if (taken.includes(app.bundleId)) {
       setError(`${app.name} already has a layout.`);

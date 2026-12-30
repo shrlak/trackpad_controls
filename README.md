@@ -55,7 +55,7 @@ Hold the **right ⌘** key first, then touch the trackpad with one finger.
 each touch, without running anything. It's a good way to learn the edges and to
 set their size.
 
-In Settings you can also give any app its own layout, start from one of 45 templates,
+In Settings you can also give any app its own layout, start from one of 47 templates,
 choose another key or several, and save layouts as files to share.
 
 ## Privacy

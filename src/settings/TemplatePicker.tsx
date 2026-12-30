@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { actionLabel, sliderLabel } from "../actions";
+import { isFor } from "../templates";
 import type { Layout, Template } from "../types";
 import { Dialog } from "./controls";
 
@@ -8,16 +9,16 @@ const summary = (layout: Layout) => [
   ...[layout.left, layout.right, layout.bottom].filter((s) => s.enabled).map((s) => sliderLabel(s.action)),
 ].join(", ");
 
-export function TemplatePicker({ templates, bundleId, onPick, onClose }: {
-  templates: Template[]; bundleId: string | null;
+export function TemplatePicker({ templates, app, onPick, onClose }: {
+  templates: Template[]; app: { name: string; bundleId: string | null };
   onPick: (template: Template) => void; onClose: () => void;
 }) {
   const [search, setSearch] = useState("");
   const found = templates.filter((t) => t.name.toLowerCase().includes(search.trim().toLowerCase()));
   const groups: [string, Template[]][] = [
-    ["For this app", found.filter((t) => bundleId && t.apps.includes(bundleId))],
+    ["For this app", found.filter((t) => isFor(t, app))],
     ["Everyday", found.filter((t) => t.category === "everyday")],
-    ["Apps", found.filter((t) => t.category === "apps" && !(bundleId && t.apps.includes(bundleId)))],
+    ["Apps", found.filter((t) => t.category === "apps" && !isFor(t, app))],
   ];
   return (
     <Dialog title="Start from a template" onClose={onClose}>
