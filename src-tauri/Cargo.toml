@@ -1,0 +1,35 @@
+[package]
+name = "trackpad-controls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Turns a Mac trackpad into a control pad while you hold a key"
+
+[lib]
+name = "trackpad_controls"
+crate-type = ["rlib"]
+
+[features]
+# Adds a scripted self-test driven by made-up touches. Used in CI only.
+e2e = []
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+trackpad-core = { path = "../crates/core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+base64 = "0.22"
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+plist = "1"

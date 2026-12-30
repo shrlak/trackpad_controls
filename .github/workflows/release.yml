@@ -1,0 +1,67 @@
+name: Release
+
+# Publishes a release whenever the version in Cargo.toml on main is one that
+# hasn't been released yet.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: See whether this version is new
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already out."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.new
+        with: { node-version: 22, cache: npm }
+      - if: steps.version.outputs.new
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm ci
+          cargo test
+          npm test
+      # Without these secrets the app is only ad-hoc signed. See docs/releasing.md.
+      - name: Build
+        if: steps.version.outputs.new
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          ID: ${{ secrets.APPLE_ID }}
+          PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CERTIFICATE" ]; then
+            export APPLE_CERTIFICATE="$CERTIFICATE" APPLE_CERTIFICATE_PASSWORD="$CERTIFICATE_PASSWORD"
+            export APPLE_SIGNING_IDENTITY="$IDENTITY"
+            export APPLE_ID="$ID" APPLE_PASSWORD="$PASSWORD" APPLE_TEAM_ID="$TEAM"
+          fi
+          npm run tauri -- build --target universal-apple-darwin
+          mkdir out
+          cp target/universal-apple-darwin/release/bundle/dmg/*.dmg out/Trackpad-Controls.dmg
+          ./scripts/check-dmg.sh out/Trackpad-Controls.dmg
+          cd out && shasum -a 256 Trackpad-Controls.dmg > Trackpad-Controls.dmg.sha256
+      - name: Publish
+        if: steps.version.outputs.new
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" out/* \
+            --target "$GITHUB_SHA" --title "Trackpad Controls ${{ steps.version.outputs.tag }}" \
+            --notes-file docs/release-notes.md --generate-notes
