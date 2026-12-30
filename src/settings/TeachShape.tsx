@@ -5,7 +5,7 @@ import { api, listen } from "../api";
 import { StrokeThumb } from "../Stroke";
 import type { Action, Point, Shape } from "../types";
 import { ActionPicker } from "./ActionPicker";
-import { Dialog, Row } from "./controls";
+import { Dialog, Row, useWhileInFront } from "./controls";
 
 const NEEDED = 3;
 const MOST = 8;
@@ -40,10 +40,7 @@ export function TeachShape({ shape, others, hold, onSave, onClose }: {
     if (latest.current.length < MOST) void change([...latest.current, points]);
   }, [change]);
 
-  useEffect(() => {
-    void api.setTeaching(true);
-    return () => void api.setTeaching(false);
-  }, []);
+  useWhileInFront((on) => void api.setTeaching(on));
   useEffect(() => listen<{ points: Point[] }>("taught", ({ points }) => add(points)), [add]);
 
   return (

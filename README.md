@@ -48,9 +48,14 @@ Hold the **right ⌘** key first, then touch the trackpad with one finger.
   your own by drawing them three times. If a drawing isn't a clear match,
   nothing runs.
 - **Everything else is the Mac's.** Gestures with two or more fingers, and taps in
-  the middle that don't move, work as they always do.
+  the middle that don't move, work as they always do. A thumb resting along the
+  bottom is ignored.
 
-In Settings you can give any app its own layout, start from one of 45 templates,
+**Try It** in Settings shows where your fingers are and what the app makes of
+each touch, without running anything. It's a good way to learn the edges and to
+set their size.
+
+In Settings you can also give any app its own layout, start from one of 45 templates,
 choose another key or several, and save layouts as files to share.
 
 ## Privacy

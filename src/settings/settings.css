@@ -120,3 +120,6 @@ dialog h1 { font-size: 16px; }
 .samples li { position: relative; width: 48px; height: 48px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 9px; }
 .samples .blank { border-style: dashed; }
 .samples .icon { position: absolute; top: -9px; right: -9px; width: 20px; min-height: 20px; border-radius: 50%; background: var(--field); border-color: var(--line); }
+
+.try { display: flex; justify-content: center; }
+.reading { display: flex; flex-direction: column; align-items: center; min-height: 40px; text-align: center; }

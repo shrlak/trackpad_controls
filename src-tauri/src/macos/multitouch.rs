@@ -53,6 +53,8 @@ const _: () = assert!(size_of::<Finger>() == 96);
 const MAKING_TOUCH: i32 = 3;
 const TOUCHING: i32 = 4;
 
+const MOST_FINGERS: usize = 11;
+
 type FrameCallback = unsafe extern "C" fn(Device, *const Finger, i32, f64, i32) -> i32;
 
 struct Api {
@@ -139,10 +141,11 @@ unsafe extern "C" fn on_frame(
     } else {
         std::slice::from_raw_parts(fingers, count as usize)
     };
-    // More than two is the same as two: the Mac's.
-    let mut touches = [Touch { id: 0, x: 0.0, y: 0.0 }; 2];
+    // On the stack, since this runs a hundred times a second.
+    let mut touches = [Touch { id: 0, x: 0.0, y: 0.0 }; MOST_FINGERS];
     let mut found = 0;
-    for finger in fingers.iter().filter(|f| matches!(f.state, MAKING_TOUCH | TOUCHING)).take(2) {
+    let touching = fingers.iter().filter(|f| matches!(f.state, MAKING_TOUCH | TOUCHING));
+    for finger in touching.take(MOST_FINGERS) {
         touches[found] = Touch { id: finger.id, x: finger.position.x, y: finger.position.y };
         found += 1;
     }

@@ -111,6 +111,14 @@ pub fn set_teaching(on: bool) {
     }
 }
 
+/// While a layout is tried out, gestures show in Settings and run nothing.
+#[tauri::command]
+pub fn set_trying(layout_id: Option<String>) {
+    if let Some(shared) = Shared::get() {
+        shared.set_trying(layout_id);
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShapeCheck {

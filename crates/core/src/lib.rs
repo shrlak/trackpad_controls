@@ -10,4 +10,4 @@ pub mod templates;
 
 pub use action::{Action, KeyCombo, SliderAction};
 pub use config::{Button, ButtonRow, Config, DrawPad, Layout, Shape, Slider};
-pub use engine::{Edge, Effect, Engine, PointerVerdict, Touch};
+pub use engine::{Edge, Effect, Engine, Finger, PointerVerdict, Touch};

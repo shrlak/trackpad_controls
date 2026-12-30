@@ -42,6 +42,7 @@ pub fn run() {
             commands::app_icon,
             commands::list_shortcuts,
             commands::set_teaching,
+            commands::set_trying,
             commands::check_shape,
             commands::export_layout,
             commands::import_layout,

@@ -170,6 +170,28 @@ impl Test {
             println!("skip the volume: this Mac has no output device to set ({volume:?})");
         }
         touch(&[]);
+        if settable {
+            // Again with a thumb resting, and then only trying it out.
+            audio::set_volume(0.2);
+            for step in 0..=30 {
+                touch(&[(0.4, 0.08), (0.97, 0.2 + 0.4 * step as f32 / 30.0)]);
+            }
+            pause(100);
+            let now = audio::volume().unwrap_or(0.0);
+            self.check("a resting thumb doesn't get in the way", now > 0.5, now);
+            touch(&[]);
+            hold(false);
+
+            audio::set_volume(0.2);
+            shared.set_trying(Some("everything".into()));
+            hold(true);
+            drag((0.97, 0.2), (0.97, 0.6));
+            pause(100);
+            let now = audio::volume().unwrap_or(1.0);
+            self.check("trying a layout changes nothing", (now - 0.2).abs() < 0.02, now);
+            touch(&[]);
+            shared.set_trying(None);
+        }
         hold(false);
 
         // Buttons type into the app in front.

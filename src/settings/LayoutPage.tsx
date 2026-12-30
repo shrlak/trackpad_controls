@@ -6,13 +6,15 @@ import {
 } from "../actions";
 import { api } from "../api";
 import { StrokeThumb } from "../Stroke";
-import type { Action, Button, Edge, Geometry, Layout, Shape, Template } from "../types";
+import type { Action, Button, Config, Edge, Geometry, Layout, Shape, Template } from "../types";
 import { ActionPicker } from "./ActionPicker";
 import { AppIcon } from "./AppIcon";
 import { Row, Select, Switch } from "./controls";
 import { Pad, PART_NAMES, type Part } from "./Pad";
 import { TeachShape } from "./TeachShape";
 import { TemplatePicker } from "./TemplatePicker";
+import { TryIt } from "./TryIt";
+import type { Update } from "./useConfig";
 
 const MAX_BUTTONS = 8;
 const FILES = [{ name: "Trackpad Controls layout", extensions: ["json"] }];
@@ -24,12 +26,13 @@ const refill = (from: Layout) => (layout: Layout): Layout => ({
   ...structuredClone(from), id: layout.id, name: layout.name, bundleId: layout.bundleId,
 });
 
-export function LayoutPage({ layout, geometry, templates, hold, onChange, onDelete }: {
+export function LayoutPage({ layout, geometry, templates, hold, config, update, onChange, onDelete }: {
   layout: Layout; geometry: Geometry; templates: Template[]; hold: string;
-  onChange: Change; onDelete: () => void;
+  config: Config; update: Update; onChange: Change; onDelete: () => void;
 }) {
   const [part, setPart] = useState<Part>("top");
   const [picking, setPicking] = useState(false);
+  const [trying, setTrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const exportFile = async () => {
@@ -53,11 +56,12 @@ export function LayoutPage({ layout, geometry, templates, hold, onChange, onDele
         <div>
           <h1>{layout.name}</h1>
           <p className="muted">
-            {layout.bundleId ? `When ${layout.name} is in front.` : "In every app without a layout of its own."}
+            {layout.bundleId ? `When ${layout.name} is in front.` : "In apps without their own layout."}
             {" "}Hold {hold}, then touch.
           </p>
         </div>
         <div className="row tools">
+          <button onClick={() => setTrying(true)}>Try It…</button>
           <button onClick={() => setPicking(true)}>Templates…</button>
           <button onClick={attempt(importFile)}>Import…</button>
           <button onClick={attempt(exportFile)}>Export…</button>
@@ -78,6 +82,9 @@ export function LayoutPage({ layout, geometry, templates, hold, onChange, onDele
           : <SliderPanel key={part} edge={part} layout={layout} onChange={onChange} />}
       </section>
 
+      {trying && (
+        <TryIt layout={layout} geometry={geometry} hold={hold} config={config} update={update} onClose={() => setTrying(false)} />
+      )}
       {picking && (
         <TemplatePicker templates={templates} bundleId={layout.bundleId} onClose={() => setPicking(false)}
           onPick={(template) => {

@@ -3,6 +3,7 @@ import { api } from "../api";
 import { holdLabel } from "../actions";
 import type { Config, Modifier, Side } from "../types";
 import { Row, Select, Switch } from "./controls";
+import { FeelRows } from "./FeelRows";
 import type { Update } from "./useConfig";
 
 const MODIFIERS: [Modifier, string][] = [
@@ -59,16 +60,7 @@ export function General({ config, update, launchAtLogin }: {
       </section>
       <section className="card">
         <h2>Feel</h2>
-        <Row label="Edge size" hint="How far in from the side an edge reaches.">
-          <Select label="Edge size" value={config.edgeSize} onChange={(edgeSize) => set({ edgeSize })}
-            options={[["narrow", "Narrow"], ["regular", "Regular"], ["wide", "Wide"]]} />
-        </Row>
-        <Row label="Slider speed">
-          <span className="muted">Slow</span>
-          <input type="range" aria-label="Slider speed" min={0.5} max={2} step={0.1} value={config.sliderSpeed}
-            onChange={(e) => set({ sliderSpeed: Number(e.target.value) })} />
-          <span className="muted">Fast</span>
-        </Row>
+        <FeelRows config={config} set={set} />
         <Row label="Ticks" hint="A light tap in the trackpad for each step.">
           <Switch label="Ticks" hideLabel checked={config.haptics} onChange={(haptics) => set({ haptics })} />
         </Row>

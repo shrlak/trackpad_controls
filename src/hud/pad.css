@@ -1,0 +1,17 @@
+/* The same dark glass in both appearances, like macOS's own indicators. */
+.hud, .full { --glass: rgb(28 30 37 / 90%); --edge: rgb(255 255 255 / 16%); --soft: rgb(255 255 255 / 13%); --accent: #55cdb5; color: #f3f5fa; }
+
+.full { position: relative; width: 340px; aspect-ratio: 1 / 0.65; border-radius: 20px; overflow: hidden; background: var(--glass); border: 1px solid var(--edge); box-shadow: 0 6px 12px rgb(0 0 0 / 28%); }
+.zone { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--soft); background-clip: content-box; overflow: hidden; }
+.zone > svg, .zone > small { position: relative; }
+.fill { position: absolute; left: 0; bottom: 0; background: var(--accent); opacity: 0.75; }
+.keys { position: absolute; inset: 0 0 auto; display: flex; gap: 1px; }
+.keys .zone { position: static; flex: 1 1 0; min-width: 0; padding: 0 4px; background-clip: border-box; }
+.ink { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ink polyline { fill: none; stroke: var(--accent); stroke-width: 0.016; stroke-linecap: round; stroke-linejoin: round; }
+.ink.failed polyline { stroke: #b4bac8; }
+.zone.on { background: var(--accent); color: #0c211d; }
+.zone.on:not(span) { background: var(--soft); color: inherit; }
+.zone small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.finger { position: absolute; width: 22px; height: 22px; margin: -11px; border-radius: 50%; border: 2px solid #fff; background: rgb(255 255 255 / 25%); pointer-events: none; }
+.finger.resting { border-style: dashed; background: none; opacity: 0.55; }

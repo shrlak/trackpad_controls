@@ -30,6 +30,7 @@ export const api = {
   appIcon: (bundleId: string) => call<string | null>("app_icon", { bundleId }),
   listShortcuts: () => call<string[]>("list_shortcuts"),
   setTeaching: (on: boolean) => call<void>("set_teaching", { on }),
+  setTrying: (layoutId: string | null) => call<void>("set_trying", { layoutId }),
   checkShape: (samples: Point[][], others: Shape[]) =>
     call<ShapeCheck>("check_shape", { samples, others }),
   exportLayout: (path: string, layout: Layout) => call<void>("export_layout", { path, layout }),

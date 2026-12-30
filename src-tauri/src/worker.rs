@@ -1,7 +1,7 @@
 //! Carries out what the engine decides. Runs on its own thread, so a slow
 //! action never holds up touches or the event tap.
 
-use crate::hud::{self, HudEvent};
+use crate::hud::{self, Anchor, HudEvent};
 use crate::macos::haptics::{Haptics, Tick};
 use crate::macos::keys::{self, AppSwitcher, MediaKey};
 use crate::macos::system::{self, Expose};
@@ -10,10 +10,13 @@ use crate::shared::Shared;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use tauri::{AppHandle, Emitter};
 use trackpad_core::shapes::Point;
-use trackpad_core::{Action, Edge, Effect, KeyCombo, SliderAction};
+use trackpad_core::{Action, Edge, Effect, Finger, KeyCombo, SliderAction};
 
 pub enum Job {
-    Effect { pad: Option<u64>, effect: Effect },
+    /// `trying` means to show what would happen, and do nothing.
+    Effect { pad: Option<u64>, effect: Effect, trying: bool },
+    /// Where the fingers are, while a layout is tried out.
+    Fingers(Vec<Finger>),
 }
 
 /// macOS moves volume and brightness in sixteenths, and so do the ticks.
@@ -23,6 +26,8 @@ const SCROLL_PIXELS: f32 = 2400.0;
 
 #[derive(Clone, Copy)]
 enum Dial {
+    /// Moves like the real thing, but only on screen.
+    Pretend,
     Volume,
     Brightness(u32),
     Keyboard,
@@ -31,6 +36,7 @@ enum Dial {
 impl Dial {
     fn read(self) -> Option<f32> {
         match self {
+            Dial::Pretend => Some(0.5),
             Dial::Volume => audio::volume(),
             Dial::Brightness(display) => display::brightness(display),
             Dial::Keyboard => display::keyboard_brightness(),
@@ -39,6 +45,7 @@ impl Dial {
 
     fn write(self, level: f32) -> bool {
         match self {
+            Dial::Pretend => true,
             Dial::Volume => audio::set_volume(level),
             Dial::Brightness(display) => display::set_brightness(display, level),
             Dial::Keyboard => display::set_keyboard_brightness(level),
@@ -58,6 +65,7 @@ pub struct Worker {
     app: AppHandle,
     haptics: Haptics,
     ticks: bool,
+    trying: bool,
     pad: Option<u64>,
     sliding: Option<Sliding>,
 }
@@ -71,23 +79,34 @@ impl Worker {
                     app,
                     haptics: Haptics::default(),
                     ticks: true,
+                    trying: false,
                     pad: None,
                     sliding: None,
                 };
                 let mut waiting = None;
-                while let Some(Job::Effect { pad, effect }) =
-                    waiting.take().or_else(|| jobs.recv().ok())
-                {
-                    let effect = gather(effect, &jobs, &mut waiting);
-                    worker.pad = pad.or(worker.pad);
-                    worker.handle(effect);
+                while let Some(job) = waiting.take().or_else(|| jobs.recv().ok()) {
+                    match job {
+                        Job::Effect { pad, effect, trying } => {
+                            let effect = gather(effect, &jobs, &mut waiting);
+                            worker.pad = pad.or(worker.pad);
+                            worker.trying = trying;
+                            worker.handle(effect);
+                        }
+                        Job::Fingers(fingers) => {
+                            let _ = worker.app.emit_to("main", "fingers", fingers);
+                        }
+                    }
                 }
             })
             .expect("can start a thread");
     }
 
     fn hud(&self, event: HudEvent) {
-        hud::send(&self.app, event);
+        if self.trying {
+            let _ = self.app.emit_to("main", "try", event);
+        } else {
+            hud::send(&self.app, event);
+        }
     }
 
     fn tick(&mut self, tick: Tick) {
@@ -106,11 +125,20 @@ impl Worker {
                 if let Some(shared) = Shared::get() {
                     self.ticks = shared.config().haptics;
                 }
-                hud::arm(&self.app, *layout, geometry);
+                if self.trying {
+                    let anchor = Anchor::Bottom;
+                    self.hud(HudEvent::Armed { layout, geometry, full_pad: true, anchor });
+                } else {
+                    hud::arm(&self.app, *layout, geometry);
+                }
             }
             Effect::Disarmed => {
                 self.sliding = None;
-                hud::disarm(&self.app);
+                if self.trying {
+                    self.hud(HudEvent::Disarmed);
+                } else {
+                    hud::disarm(&self.app);
+                }
             }
             Effect::SliderBegan { edge, action } => self.begin(edge, action),
             Effect::SliderMoved { edge, delta } => self.slide(edge, delta),
@@ -141,11 +169,20 @@ impl Worker {
     fn fire(&mut self, label: String, action: Action) {
         self.tick(Tick::Firm);
         self.hud(HudEvent::Fired { label, action: action.clone() });
-        self.perform(action);
+        if !self.trying {
+            self.perform(action);
+        }
     }
 
     fn begin(&mut self, edge: Edge, action: SliderAction) {
         let dial = match action {
+            SliderAction::Volume
+            | SliderAction::Brightness
+            | SliderAction::KeyboardBrightness
+                if self.trying =>
+            {
+                Some(Dial::Pretend)
+            }
             SliderAction::Volume => Some(Dial::Volume),
             SliderAction::Brightness => display::adjustable().map(Dial::Brightness),
             SliderAction::KeyboardBrightness => Some(Dial::Keyboard),
@@ -206,7 +243,7 @@ impl Worker {
                 *carry -= delta * SCROLL_PIXELS;
                 let pixels = carry.trunc();
                 *carry -= pixels;
-                if pixels != 0.0 {
+                if pixels != 0.0 && !self.trying {
                     keys::scroll(pixels as i32);
                 }
             }
@@ -215,6 +252,14 @@ impl Worker {
     }
 
     fn step(&mut self, edge: Edge, up: bool, action: SliderAction) {
+        if !self.trying {
+            self.run_step(up, action);
+        }
+        self.tick(Tick::Light);
+        self.hud(HudEvent::Step { edge, up });
+    }
+
+    fn run_step(&mut self, up: bool, action: SliderAction) {
         let pick = |forward, back| if up { forward } else { back };
         match action {
             SliderAction::Zoom => keys::zoom(up),
@@ -235,11 +280,9 @@ impl Worker {
             | SliderAction::KeyboardBrightness
             | SliderAction::Scroll => {}
         }
-        self.tick(Tick::Light);
-        self.hud(HudEvent::Step { edge, up });
     }
 
-    pub fn perform(&self, action: Action) {
+    fn perform(&self, action: Action) {
         if let Some(combo) = action.key_combo() {
             keys::press_combo(&combo);
             return;
@@ -308,7 +351,7 @@ mod tests {
         let (send, receive) = std::sync::mpsc::channel();
         let moved = |delta| Effect::SliderMoved { edge: Edge::Left, delta };
         for effect in [moved(0.25), moved(0.5), Effect::Disarmed, moved(1.0)] {
-            send.send(Job::Effect { pad: None, effect }).unwrap();
+            send.send(Job::Effect { pad: None, effect, trying: false }).unwrap();
         }
         let mut waiting = None;
         assert_eq!(gather(moved(0.25), &receive, &mut waiting), moved(1.0));

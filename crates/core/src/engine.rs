@@ -6,7 +6,8 @@
 //!
 //! Three rules keep it out of the way:
 //! * Nothing happens unless the hold key went down *before* the finger did.
-//! * A second finger always hands the touch back to macOS.
+//! * A second finger hands the touch back to macOS, unless it's a thumb resting
+//!   along the bottom.
 //! * A tap that doesn't move, anywhere but on a button, stays a normal click.
 
 use crate::action::{Action, SliderAction, SliderKind};
@@ -26,6 +27,23 @@ const BUTTON_SLACK: f32 = 0.05;
 /// With tap to click on, macOS sends the click just after the finger lifts.
 const TAP_CLICK_WINDOW: f64 = 0.4;
 const MAX_POINTS: usize = 4000;
+
+/// How far up the pad a resting thumb can be.
+const REST_ZONE: f32 = 0.24;
+/// How still it has to be, in pad widths, and how much it may shift during a
+/// gesture. A thumb rolls a little as the other finger moves.
+const REST_SLACK: f32 = 0.02;
+const REST_SLACK_BUSY: f32 = 0.05;
+/// Seconds over which slow drift is forgiven.
+const REST_DRIFT: f32 = 0.5;
+
+/// Where a finger is, for showing it on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Finger {
+    pub point: Point,
+    /// A resting thumb, which gestures ignore.
+    pub resting: bool,
+}
 
 /// A finger that is touching the pad. `x` and `y` run 0–1, `y` upwards.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,13 +119,101 @@ impl Phase {
     }
 }
 
+/// What's known about one finger from its earlier frames.
+#[derive(Debug)]
+struct Contact {
+    id: i32,
+    /// Where it is, trailing behind if it moves.
+    anchor: Point,
+    resting: bool,
+    /// Belongs to macOS until it lifts.
+    yielded: bool,
+}
+
+#[derive(Debug, Default)]
+struct Pad {
+    phase: Phase,
+    contacts: Vec<Contact>,
+    last_frame: f64,
+}
+
+impl Pad {
+    /// Gives every finger that isn't resting back to macOS.
+    fn give_up(&mut self) {
+        self.phase = Phase::Yielded;
+        for contact in self.contacts.iter_mut().filter(|contact| !contact.resting) {
+            contact.yielded = true;
+        }
+    }
+
+    /// Notes where the fingers are, works out which are resting thumbs, and
+    /// returns the rest.
+    fn sort(&mut self, aspect: f32, touches: &[Touch], now: f64) -> Vec<Touch> {
+        let catch_up = 1.0 - (-((now - self.last_frame) as f32) / REST_DRIFT).exp();
+        self.last_frame = now;
+        self.contacts.retain(|contact| touches.iter().any(|touch| touch.id == contact.id));
+        let engaged = match &self.phase {
+            Phase::Pending { .. } => None,
+            phase => phase.id(),
+        };
+        let slack = if engaged.is_some() { REST_SLACK_BUSY } else { REST_SLACK };
+        for touch in touches {
+            let point = [touch.x, (1.0 - touch.y) * aspect];
+            let Some(contact) = self.contacts.iter_mut().find(|c| c.id == touch.id) else {
+                self.contacts.push(Contact {
+                    id: touch.id,
+                    anchor: point,
+                    resting: false,
+                    yielded: false,
+                });
+                continue;
+            };
+            let (dx, dy) = (point[0] - contact.anchor[0], point[1] - contact.anchor[1]);
+            let still = dx.hypot(dy) <= if contact.resting { slack } else { REST_SLACK };
+            if contact.resting && !still {
+                // It was half of a two-finger gesture after all.
+                contact.resting = false;
+            }
+            contact.anchor[0] += dx * catch_up;
+            contact.anchor[1] += dy * catch_up;
+        }
+        // One finger alone is never resting: it may be about to do something.
+        if touches.len() > 1 {
+            for touch in touches.iter().filter(|t| t.y <= REST_ZONE && Some(t.id) != engaged) {
+                let point = [touch.x, (1.0 - touch.y) * aspect];
+                let contact = self.contacts.iter_mut().find(|c| c.id == touch.id);
+                let contact = contact.expect("every touch was just noted");
+                let gap = (point[0] - contact.anchor[0]).hypot(point[1] - contact.anchor[1]);
+                contact.resting |= gap <= REST_SLACK;
+            }
+        }
+        let active = |contact: &&Contact| !contact.resting;
+        if matches!(self.phase, Phase::Yielded) {
+            if self.contacts.iter().filter(active).any(|contact| contact.yielded) {
+                self.give_up();
+            } else {
+                self.phase = Phase::Idle;
+            }
+        } else if let Phase::Pending { id, .. } = self.phase {
+            // The first finger down turned out to be the thumb.
+            if self.contacts.iter().any(|contact| contact.id == id && contact.resting) {
+                self.phase = Phase::Idle;
+            }
+        }
+        let resting = |id| self.contacts.iter().any(|c| c.id == id && c.resting);
+        touches.iter().filter(|touch| !resting(touch.id)).copied().collect()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Engine {
     config: Config,
     /// The layout in use while the key is held.
     armed: Option<Layout>,
     teaching: bool,
-    pads: HashMap<u64, Phase>,
+    /// The layout being tried out in Settings, whatever app is in front.
+    trying: Option<String>,
+    pads: HashMap<u64, Pad>,
     swallow_clicks_until: f64,
     swallowed_down: bool,
 }
@@ -134,12 +240,34 @@ impl Engine {
         self.teaching = teaching;
     }
 
+    /// While trying a layout, gestures are recognised but must not be carried
+    /// out. That's up to the caller, who can ask `is_trying`.
+    pub fn set_trying(&mut self, layout_id: Option<String>) {
+        self.trying = layout_id;
+    }
+
+    pub fn is_trying(&self) -> bool {
+        self.trying.is_some()
+    }
+
+    pub fn fingers(&self, pad: u64, aspect: f32, touches: &[Touch]) -> Vec<Finger> {
+        let contacts = self.pads.get(&pad).map_or(&[][..], |pad| &pad.contacts);
+        touches
+            .iter()
+            .map(|touch| Finger {
+                point: [touch.x, (1.0 - touch.y) * aspect],
+                resting: contacts.iter().any(|c| c.id == touch.id && c.resting),
+            })
+            .collect()
+    }
+
     /// The hold key went down, with this app in front.
     pub fn arm(&mut self, bundle_id: Option<&str>) -> Vec<Effect> {
-        if self.armed.is_some() || !(self.config.enabled || self.teaching) {
+        if self.armed.is_some() || !(self.config.enabled || self.teaching || self.is_trying()) {
             return vec![];
         }
-        let Some(layout) = self.config.layout_for(bundle_id).cloned() else {
+        let tried = self.config.layouts.iter().find(|l| Some(&l.id) == self.trying.as_ref());
+        let Some(layout) = tried.or_else(|| self.config.layout_for(bundle_id)).cloned() else {
             return vec![];
         };
         self.armed = Some(layout.clone());
@@ -152,10 +280,9 @@ impl Engine {
             return vec![];
         }
         let mut effects = vec![];
-        for phase in self.pads.values_mut() {
-            if phase.id().is_some() {
-                cancel(std::mem::replace(phase, Phase::Yielded), &mut effects);
-            }
+        for pad in self.pads.values_mut().filter(|pad| pad.phase.id().is_some()) {
+            cancel(std::mem::take(&mut pad.phase), &mut effects);
+            pad.give_up();
         }
         self.armed = None;
         effects.push(Effect::Disarmed);
@@ -165,8 +292,8 @@ impl Engine {
     /// Forgets all touches, for when trackpads come and go.
     pub fn reset_touches(&mut self) -> Vec<Effect> {
         let mut effects = vec![];
-        for (_, phase) in self.pads.drain() {
-            cancel(phase, &mut effects);
+        for (_, pad) in self.pads.drain() {
+            cancel(pad.phase, &mut effects);
         }
         effects
     }
@@ -175,18 +302,25 @@ impl Engine {
     pub fn touches(&mut self, pad: u64, aspect: f32, touches: &[Touch], now: f64) -> Vec<Effect> {
         let mut effects = vec![];
         let busy_elsewhere =
-            self.pads.iter().any(|(&other, phase)| other != pad && phase.id().is_some());
-        let mut phase = self.pads.remove(&pad).unwrap_or_default();
+            self.pads.iter().any(|(&id, other)| id != pad && other.phase.id().is_some());
+        let mut state = self.pads.remove(&pad).unwrap_or_default();
+        let active = state.sort(aspect, touches, now);
 
         let Some(layout) = &self.armed else {
             // Keeps track of fingers that were down before the key.
             if !touches.is_empty() {
-                self.pads.insert(pad, Phase::Yielded);
+                if active.is_empty() {
+                    state.phase = Phase::Idle;
+                } else {
+                    state.give_up();
+                }
+                self.pads.insert(pad, state);
             }
             return effects;
         };
 
-        match touches {
+        let mut phase = std::mem::take(&mut state.phase);
+        match active[..] {
             [] => {
                 // Empty frames keep coming after a lift; only the lift counts.
                 match phase {
@@ -195,9 +329,14 @@ impl Engine {
                     _ => self.swallow_clicks_until = now + TAP_CLICK_WINDOW,
                 }
                 self.lift(phase, &mut effects);
+                if !touches.is_empty() {
+                    // A thumb is still resting, ready for the next gesture.
+                    self.pads.insert(pad, state);
+                }
                 return effects;
             }
             [touch] => {
+                let touch = &touch;
                 if phase.id().is_some_and(|id| id != touch.id) {
                     // One finger left and another landed between two frames.
                     self.lift(std::mem::take(&mut phase), &mut effects);
@@ -253,7 +392,11 @@ impl Engine {
                 phase = Phase::Yielded;
             }
         }
-        self.pads.insert(pad, phase);
+        state.phase = phase;
+        if matches!(state.phase, Phase::Yielded) {
+            state.give_up();
+        }
+        self.pads.insert(pad, state);
         effects
     }
 
@@ -338,15 +481,15 @@ impl Engine {
 
     /// Whether the pointer should be held still right now.
     pub fn holds_pointer(&self) -> bool {
-        self.pads.values().any(|phase| phase.id().is_some())
+        self.pads.values().any(|pad| pad.phase.id().is_some())
     }
 
     pub fn mouse_down(&mut self, now: f64) -> PointerVerdict {
-        for phase in self.pads.values_mut() {
-            match phase {
+        for pad in self.pads.values_mut() {
+            match pad.phase {
                 Phase::Pending { .. } => {
                     // Pressed without moving: an ordinary click or drag.
-                    *phase = Phase::Yielded;
+                    pad.give_up();
                     self.swallowed_down = false;
                     return PointerVerdict::Pass;
                 }
@@ -657,6 +800,109 @@ mod tests {
         // Lifting one of the two doesn't restart anything.
         assert!(bench.drag(&[(0.97, 0.2), (0.97, 0.6)]).is_empty());
         assert!(bench.frame(&[]).is_empty());
+    }
+
+    /// Slides `finger` along the right edge while a thumb rests.
+    fn slide_with_thumb(bench: &mut Bench, thumb: impl Fn(f32) -> (f32, f32)) -> f32 {
+        let effects: Vec<_> = (0..=40)
+            .flat_map(|i| {
+                let t = i as f32 / 40.0;
+                bench.frame(&[thumb(t), (0.97, 0.3 + 0.4 * t)])
+            })
+            .collect();
+        travel(&effects)
+    }
+
+    #[test]
+    fn a_thumb_resting_since_before_the_key_is_ignored() {
+        let mut bench = Bench::new();
+        for _ in 0..20 {
+            bench.frame(&[(0.4, 0.08)]);
+        }
+        bench.engine.arm(None);
+        bench.frame(&[(0.4, 0.08)]);
+        assert!(!bench.engine.holds_pointer());
+        assert!(slide_with_thumb(&mut bench, |_| (0.4, 0.08)) > 0.4);
+        // And again, with the thumb never lifting.
+        let end = bench.frame(&[(0.4, 0.08)]);
+        assert!(matches!(end[..], [Effect::SliderEnded { .. }]), "{end:?}");
+        assert!(slide_with_thumb(&mut bench, |_| (0.4, 0.08)) > 0.4);
+    }
+
+    #[test]
+    fn a_thumb_can_land_first_or_during_a_gesture_and_roll_a_little() {
+        let mut bench = Bench::armed();
+        bench.frame(&[(0.4, 0.08)]);
+        assert!(slide_with_thumb(&mut bench, |t| (0.4 + 0.03 * t, 0.08)) > 0.4);
+
+        let mut bench = Bench::armed();
+        for i in 0..20 {
+            bench.engine.touches(PAD, ASPECT, &[Touch { id: 1, x: 0.97, y: 0.2 + 0.01 * i as f32 }], bench.now);
+            bench.now += 0.008;
+        }
+        let effects = bench.frame(&[(0.4, 0.08), (0.97, 0.5)]);
+        assert!(travel(&effects) > 0.0, "{effects:?}");
+    }
+
+    #[test]
+    fn a_button_still_fires_with_a_thumb_down() {
+        let mut bench = Bench::armed();
+        bench.frame(&[(0.4, 0.08), (0.5, 0.95)]);
+        let lift = bench.frame(&[(0.4, 0.08)]);
+        assert!(lift.iter().any(|e| matches!(e, Effect::ButtonFired { index: 1, .. })), "{lift:?}");
+    }
+
+    #[test]
+    fn scrolling_or_pinching_from_the_bottom_is_still_the_macs() {
+        for (a, b) in [((0.0, 0.4), (0.0, 0.4)), ((-0.2, -0.05), (0.2, 0.4))] {
+            let mut bench = Bench::armed();
+            for i in 0..=30 {
+                let t = i as f32 / 30.0;
+                bench.frame(&[(0.4 + a.0 * t, 0.15 + a.1 * t), (0.55 + b.0 * t, 0.3 + b.1 * t)]);
+            }
+            assert!(!bench.engine.holds_pointer());
+            // One of the two staying down doesn't start anything.
+            assert!(bench.drag(&[(0.4, 0.5), (0.8, 0.5)]).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_finger_down_before_the_key_waits_even_with_a_thumb_resting() {
+        let mut bench = Bench::new();
+        bench.frame(&[(0.4, 0.08), (0.5, 0.5)]);
+        bench.engine.arm(None);
+        for i in 0..20 {
+            assert!(bench.frame(&[(0.4, 0.08), (0.5 + 0.01 * i as f32, 0.5)]).is_empty());
+        }
+        bench.frame(&[(0.4, 0.08)]);
+        assert!(slide_with_thumb(&mut bench, |_| (0.4, 0.08)) > 0.4);
+    }
+
+    #[test]
+    fn the_bottom_slider_still_works_alone() {
+        let mut config = Config::default();
+        config.layouts[0].bottom = crate::config::Slider::on(SliderAction::Volume);
+        let mut bench = Bench::with(config);
+        bench.engine.arm(None);
+        assert!(travel(&bench.drag(&[(0.2, 0.05), (0.7, 0.05)])) > 0.4);
+        assert!(matches!(bench.frame(&[])[..], [Effect::SliderEnded { .. }]));
+    }
+
+    #[test]
+    fn trying_a_layout_uses_it_whatever_is_in_front() {
+        let mut config = Config { enabled: false, ..Default::default() };
+        config.layouts.push(Layout {
+            id: "s".into(),
+            bundle_id: Some("com.apple.Safari".into()),
+            ..Default::default()
+        });
+        let mut bench = Bench::with(config);
+        bench.engine.set_trying(Some("s".into()));
+        let armed = bench.engine.arm(Some("com.apple.mail"));
+        assert!(matches!(&armed[..], [Effect::Armed { layout, .. }] if layout.id == "s"));
+        bench.engine.disarm();
+        bench.engine.set_trying(None);
+        assert!(bench.engine.arm(None).is_empty());
     }
 
     #[test]

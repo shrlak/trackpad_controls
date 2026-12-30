@@ -47,14 +47,21 @@ impl Shared {
         let mut engine = self.engine();
         let effects = run(&mut engine);
         tap::hold_pointer(engine.holds_pointer());
+        let trying = engine.is_trying();
         for effect in effects {
-            self.send(Job::Effect { pad, effect });
+            self.send(Job::Effect { pad, effect, trying });
         }
     }
 
     pub fn touches(&self, pad: u64, aspect: f32, touches: &[Touch]) {
         let now = self.now();
-        self.step(Some(pad), |engine| engine.touches(pad, aspect, touches, now));
+        self.step(Some(pad), |engine| {
+            let effects = engine.touches(pad, aspect, touches, now);
+            if engine.is_trying() {
+                self.send(Job::Fingers(engine.fingers(pad, aspect, touches)));
+            }
+            effects
+        });
     }
 
     pub fn reset_touches(&self) {
@@ -99,6 +106,13 @@ impl Shared {
 
     pub fn set_config(&self, config: Config) {
         self.engine().set_config(config);
+    }
+
+    /// Starts or stops trying out a layout. A gesture under way ends first, so
+    /// it isn't half pretend and half real.
+    pub fn set_trying(&self, layout_id: Option<String>) {
+        self.disarm();
+        self.engine().set_trying(layout_id);
     }
 
     pub fn set_teaching(&self, teaching: bool) {

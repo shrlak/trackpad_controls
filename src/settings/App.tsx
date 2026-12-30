@@ -98,6 +98,8 @@ function Settings({ data }: { data: Bootstrap }) {
               geometry={geometry}
               templates={data.templates}
               hold={holdLabel(config.holdKeys)}
+              config={config}
+              update={update}
               onChange={(change, undoLabel) => update((config) => ({
                 ...config,
                 layouts: config.layouts.map((l) => (l.id === shown ? change(l) : l)),

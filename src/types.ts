@@ -93,6 +93,9 @@ export interface Bootstrap {
   launchAtLogin: boolean;
 }
 
+/** Where a finger is. A resting thumb is one that gestures ignore. */
+export interface Finger { point: Point; resting: boolean }
+
 export type HudEvent =
   | { type: "armed"; layout: Layout; geometry: Geometry; fullPad: boolean; anchor: "top" | "bottom" }
   | { type: "disarmed" }

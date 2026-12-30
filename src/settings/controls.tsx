@@ -21,6 +21,25 @@ export function Select<T extends string>({ label, value, options, onChange }: {
   );
 }
 
+/** Turns something on while this is on screen and the window is in front, so
+ *  it can't be left on in another app. */
+export function useWhileInFront(turn: (on: boolean) => void) {
+  const latest = useRef(turn);
+  latest.current = turn;
+  useEffect(() => {
+    const on = () => latest.current(true);
+    const off = () => latest.current(false);
+    if (document.hasFocus()) on();
+    window.addEventListener("focus", on);
+    window.addEventListener("blur", off);
+    return () => {
+      window.removeEventListener("focus", on);
+      window.removeEventListener("blur", off);
+      off();
+    };
+  }, []);
+}
+
 /** A label on the left, a control on the right. */
 export function Row({ label, hint, children }: {
   label: string; hint?: string; children: React.ReactNode;

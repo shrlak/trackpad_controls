@@ -25,6 +25,7 @@ pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
         let _ = window.app_handle().set_activation_policy(ActivationPolicy::Accessory);
         if let Some(shared) = Shared::get() {
             shared.set_teaching(false);
+            shared.set_trying(None);
         }
     }
 }
