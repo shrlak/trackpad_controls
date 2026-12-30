@@ -7,14 +7,14 @@
 use crate::macos::ffi::*;
 use crate::macos::{audio, keys, system, tap};
 use crate::shared::Shared;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use trackpad_core::config::IndicatorMode;
-use trackpad_core::{Action, Config, SliderAction, Touch};
+use trackpad_core::{Action, Config, KeyCombo, SliderAction, Touch};
 
 const PAD: u64 = 1;
 const ASPECT: f32 = 0.65;
@@ -102,9 +102,11 @@ fn move_mouse(x: f64, y: f64) {
     pause(150);
 }
 
-fn script(text: &str) -> String {
-    let output = Command::new("/usr/bin/osascript").args(["-e", text]).output();
-    output.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default()
+/// Presses ⌘S, with nothing held, and reads what was saved.
+fn save_and_read(path: &Path) -> String {
+    keys::press_combo(&KeyCombo { key: "s".into(), cmd: true, ..Default::default() });
+    pause(1500);
+    std::fs::read_to_string(path).unwrap_or_else(|error| error.to_string())
 }
 
 impl Test {
@@ -178,8 +180,10 @@ impl Test {
             config.layouts[0].bottom.enabled = true;
             config.layouts[0].bottom.action = SliderAction::SwitchApps;
         });
-        script("tell application \"TextEdit\" to activate");
-        script("tell application \"TextEdit\" to make new document");
+        let document = self.folder.join("typed.txt");
+        std::fs::write(&document, "Początek").unwrap();
+        // Not AppleScript: that needs a permission nobody is here to give.
+        let _ = Command::new("/usr/bin/open").arg("-e").arg(&document).status();
         let front = wait_for(|| system::front_app().as_deref() == Some("com.apple.TextEdit"));
         self.check("TextEdit comes to the front", front, system::front_app());
         pause(1000);
@@ -190,8 +194,8 @@ impl Test {
         touch(&[]);
         pause(800);
         hold(false);
-        let typed = script("tell application \"TextEdit\" to get text of front document");
-        self.check("a button types text with the key held", typed == MARKER, &typed);
+        let typed = save_and_read(&document);
+        self.check("a button types text with the key held", typed.contains(MARKER), &typed);
         let still = system::front_app();
         self.check("the indicator doesn't take focus", still.as_deref() == Some("com.apple.TextEdit"), still);
 
@@ -207,7 +211,7 @@ impl Test {
             pause(400);
         }
         hold(false);
-        let left = script("tell application \"TextEdit\" to get text of front document");
+        let left = save_and_read(&document);
         self.check("select all and cut empty the document", left.is_empty(), &left);
 
         // The app switcher opens while sliding, and closes after.
@@ -234,9 +238,9 @@ impl Test {
         hold(false);
         system::expose(system::Expose::MissionControl);
         pause(1000);
-        keys::press_combo(&trackpad_core::KeyCombo { key: "escape".into(), ..Default::default() });
+        keys::press_combo(&KeyCombo { key: "escape".into(), ..Default::default() });
         pause(1200);
         self.shot("7-after");
-        script("tell application \"TextEdit\" to quit saving no");
+        let _ = Command::new("/usr/bin/pkill").args(["-x", "TextEdit"]).status();
     }
 }

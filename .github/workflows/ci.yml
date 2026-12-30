@@ -44,6 +44,13 @@ jobs:
       - run: cargo test -p trackpad-controls
       - name: Self-test on a real Mac
         run: ./scripts/e2e.sh
+      - name: Print screenshots
+        if: always()
+        run: |
+          for f in e2e-results/*.png; do
+            sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out /tmp/shot.jpg > /dev/null
+            echo "SHOT $(basename "$f") $(base64 -i /tmp/shot.jpg | tr -d '\n')"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: self-test, path: e2e-results }
