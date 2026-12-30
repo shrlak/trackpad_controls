@@ -1,5 +1,6 @@
 #!/bin/bash
-# Checks that a DMG holds a complete, signed app for both kinds of Mac.
+# Checks that a DMG holds a complete, signed app for both kinds of Mac, and
+# that the app starts and stays running.
 set -euo pipefail
 
 mount=$(mktemp -d)
@@ -16,4 +17,13 @@ if strings "$binary" | grep -q E2E_FOLDER; then
   echo "The self-test ended up in a release build." >&2
   exit 1
 fi
+
+"$binary" --hidden &
+app_pid=$!
+sleep 8
+if ! kill "$app_pid" 2> /dev/null; then
+  echo "The app quit by itself." >&2
+  exit 1
+fi
+wait "$app_pid" 2> /dev/null || true
 echo "The DMG is good."
